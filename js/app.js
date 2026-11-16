@@ -327,7 +327,8 @@
   /* ================= Airtable 버튼 (URL 파라미터) ================= */
   // Airtable '직원' 테이블 버튼 필드의 URL 수식이 직원 정보를 쿼리로 넘김 → 명함을 그리고 PNG 다운로드
   // 파라미터: name, branch, rank(콤마 구분), team, direct, mobile, email, fax
-  const URL_DPI = 600;
+  const URL_PNG_WIDTH = 720; // 가로 720px (세로 1274px, 기존 명함이미지와 동일 규격)
+  const URL_DPI = URL_PNG_WIDTH / W * 72;
   // 지점별 고정 정보 (fax: 팩스번호가 비었을 때의 기본값, 본점은 팩스번호 값만 사용)
   const BRANCH = {
     '본점': { tel: '032 821 2711', fax: '', address: '인천광역시 연수구 인천타워대로 323\n송도센트로드 A동 20층' },
