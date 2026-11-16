@@ -33,13 +33,15 @@
     gateMsg.textContent = `비밀번호를 ${MAX_FAIL}회 이상 틀려 접속이 차단되었습니다. 관리자에게 문의하세요.`;
   }
 
-  // Airtable 버튼(URL에 ?name=... 포함)으로 열린 경우 비밀번호 없이 진행
-  // (URL에 담긴 정보로 명함만 그릴 뿐, 다른 데이터에 접근하지 않음)
+  // Airtable 버튼(URL에 ?name=... 포함)으로 열린 경우:
+  // 비밀 키(k)가 맞으면 비밀번호 없이 진행, 키가 없거나 틀리면 일반 비밀번호 화면.
+  // 키 원문은 Airtable 버튼 수식에만 있고, 코드에는 SHA-256 해시만 둔다.
+  const URL_KEY_HASH = '8f517b89ec4cfce66c117fa8797d0591eecc090783a67f0e3ce4b75d8e60888b';
   const QS = new URLSearchParams(location.search);
   const URL_MODE = QS.has('name');
 
-  function initGate() {
-    if (URL_MODE) { enterApp(); return; }
+  async function initGate() {
+    if (URL_MODE && QS.get('k') && (await sha256(QS.get('k'))) === URL_KEY_HASH) { enterApp(); return; }
     if (store.get(LS, K_LOCK) === '1') { lockUI(); return; }
     if (Number(store.get(LS, K_AUTH) || 0) > Date.now()) { enterApp(); return; }
     $('#gateForm').addEventListener('submit', async (e) => {
