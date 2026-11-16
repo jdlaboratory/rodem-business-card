@@ -7,13 +7,22 @@ GitHub Pages로 공개되는 정적 웹 앱입니다. 원본 명함(52×92mm, �
 - 내보내기: 앞면/뒷면/전체 PNG(300·600dpi, 전체는 ZIP), 앞면/뒷면/전체 PDF(벡터, 전체는 1파일 2페이지)
 - 폰트: Pretendard 1.3.9 (jsDelivr), 텍스트는 opentype.js로 아웃라인 변환
 
-## Airtable 연동
-`?rec=<레코드ID>`로 열면 '전체고객 및 직원관리 › 직원' 레코드를 읽어 뒷면을 채우고, 600dpi 뒷면 PNG를 `명함이미지` 필드에 업로드합니다(기존 첨부는 교체).
+## Airtable 연동 (토큰 없음)
+'전체고객 및 직원관리 › 직원' 테이블의 버튼 필드(URL 열기)가 직원 정보를 URL로 넘기면, 비밀번호 없이 명함을 그리고 **뒷면 PNG(600dpi) 다운로드** 버튼을 보여줍니다.
 
-- Airtable 버튼 필드 → 동작 "URL 열기", 수식: `"https://jdlaboratory.github.io/rodem-business-card/?rec=" & RECORD_ID()`
-- 버튼(?rec=)으로 열면 비밀번호 생략. 공용 토큰은 설정 링크 `.../rodem-business-card/#token=<토큰>` 을 각 브라우저에서 한 번 열어 저장 (토큰은 저장소에 넣지 않음)
+버튼 URL 수식:
+```
+"https://jdlaboratory.github.io/rodem-business-card/?name=" & ENCODE_URL_COMPONENT({직원명} & "")
+& "&branch=" & ENCODE_URL_COMPONENT({지점} & "")
+& "&rank=" & ENCODE_URL_COMPONENT({직급} & "")
+& "&team=" & ENCODE_URL_COMPONENT({팀} & "")
+& "&direct=" & ENCODE_URL_COMPONENT({직통번호} & "")
+& "&mobile=" & ENCODE_URL_COMPONENT({업무용폰} & "")
+& "&email=" & ENCODE_URL_COMPONENT({이메일} & "")
+& "&fax=" & ENCODE_URL_COMPONENT({팩스번호} & "")
+```
 - 직함: `직급(여러 개면 ' · ') | 팀(지점명 제거)`, 전화: 직통번호(+업무용폰 있으면 `직통번호 | Mobile`)
-- 지점별 Tel/Fax/주소는 `js/app.js`의 `BRANCH`, 필드 ID는 `AT` 상수에서 수정
+- 지점별 Tel/Fax/주소는 `js/app.js`의 `BRANCH`에서 수정
 
 ## 구조
 - `index.html`, `css/style.css`, `js/app.js` — 앱
