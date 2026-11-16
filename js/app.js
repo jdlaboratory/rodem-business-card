@@ -33,7 +33,29 @@
     gateMsg.textContent = `비밀번호를 ${MAX_FAIL}회 이상 틀려 접속이 차단되었습니다. 관리자에게 문의하세요.`;
   }
 
+  // 설정 링크(#token=...)로 열면 공용 Airtable 토큰을 이 브라우저에 저장하고 주소창에서 즉시 제거
+  // (# 뒤 값은 서버로 전송되지 않음. 토큰은 코드/저장소에 넣지 않는다)
+  let tokenSaved = false;
+  (function captureToken() {
+    const m = location.hash.match(/^#token=(pat[\w.]+)$/);
+    if (!m) return;
+    store.set(LS, K_TOKEN, m[1]);
+    history.replaceState(null, '', location.pathname + location.search);
+    tokenSaved = true;
+  })();
+
+  // Airtable 버튼(?rec=...)으로 열린 경우 비밀번호 없이 진행 (토큰이 접근 권한 역할)
+  const REC_PARAM = (() => {
+    const r = new URLSearchParams(location.search).get('rec');
+    return r && /^rec[A-Za-z0-9]{14}$/.test(r) ? r : null;
+  })();
+
   function initGate() {
+    if (REC_PARAM) { enterApp(); return; }
+    if (tokenSaved) {
+      gateMsg.style.color = 'var(--green)';
+      gateMsg.textContent = 'Airtable 연동 설정이 저장되었습니다. 이제 Airtable 버튼을 사용할 수 있습니다.';
+    }
     if (store.get(LS, K_LOCK) === '1') { lockUI(); return; }
     if (Number(store.get(LS, K_AUTH) || 0) > Date.now()) { enterApp(); return; }
     $('#gateForm').addEventListener('submit', async (e) => {
@@ -431,7 +453,7 @@
 
   async function atRun() {
     atRetry.hidden = true;
-    if (!getToken()) { atTokenForm.hidden = false; setStatus('토큰을 입력하면 자동으로 진행합니다.'); $('#atToken').focus(); return; }
+    if (!getToken()) { atTokenForm.hidden = false; setStatus('연동 설정이 필요합니다. 관리자에게 받은 설정 링크를 한 번 열거나, 아래에 토큰을 입력하세요.'); $('#atToken').focus(); return; }
     atTokenForm.hidden = true;
     try {
       await atLoad();
@@ -523,8 +545,7 @@
       finally { all.forEach(b => { b.disabled = false; }); }
     });
 
-    const rec = new URLSearchParams(location.search).get('rec');
-    if (rec && /^rec[A-Za-z0-9]{14}$/.test(rec)) atInit(rec);
+    if (REC_PARAM) atInit(REC_PARAM);
   }
 
   initGate();
