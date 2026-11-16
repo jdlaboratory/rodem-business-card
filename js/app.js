@@ -9,7 +9,8 @@
   // SHA-256('rodem1122')
   const PW_HASH = '4090718b0646573cb537d8552f51b73de077f4b17fcd466ef8f0a974f05d2fd6';
   const MAX_FAIL = 5;
-  const K_FAIL = 'rbc_fail', K_LOCK = 'rbc_locked', K_AUTH = 'rbc_auth', K_DATA = 'rbc_data_v1';
+  const K_FAIL = 'rbc_fail', K_LOCK = 'rbc_locked', K_AUTH = 'rbc_auth_until', K_DATA = 'rbc_data_v1', K_TOKEN = 'rbc_at_token';
+  const AUTH_HOURS = 12; // 인증 유지 시간 (Airtable 버튼으로 새 탭이 열릴 때마다 묻지 않도록)
 
   const store = {
     get(s, k) { try { return s.getItem(k); } catch { return null; } },
@@ -34,14 +35,14 @@
 
   function initGate() {
     if (store.get(LS, K_LOCK) === '1') { lockUI(); return; }
-    if (store.get(SS, K_AUTH) === '1') { enterApp(); return; }
+    if (Number(store.get(LS, K_AUTH) || 0) > Date.now()) { enterApp(); return; }
     $('#gateForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       if (store.get(LS, K_LOCK) === '1') { lockUI(); return; }
       const ok = (await sha256(pw.value)) === PW_HASH;
       if (ok) {
         store.del(LS, K_FAIL);
-        store.set(SS, K_AUTH, '1');
+        store.set(LS, K_AUTH, String(Date.now() + AUTH_HOURS * 3600e3));
         enterApp();
       } else {
         const n = (parseInt(store.get(LS, K_FAIL) || '0', 10) || 0) + 1;
@@ -201,7 +202,8 @@
     } catch { /* noop */ }
     return structuredClone(DEFAULT);
   }
-  const saveData = () => store.set(LS, K_DATA, JSON.stringify(data));
+  let atMode = false; // Airtable 레코드 편집 중에는 로컬 초안을 덮어쓰지 않음
+  const saveData = () => { if (!atMode) store.set(LS, K_DATA, JSON.stringify(data)); };
 
   const itemsEl = $('#items');
   function renderItems() {
@@ -316,6 +318,163 @@
     }
   }
 
+  /* ================= Airtable 연동 ================= */
+  // 베이스: 전체고객 및 직원관리 / 테이블: 직원  (필드는 ID로 참조 → 필드명이 바뀌어도 동작)
+  const AT = {
+    base: 'appwnl9WZZ2Yz3pH2',
+    table: 'tblAcIIngQTcrRWMA',
+    f: {
+      name: 'fldNZei6FCFRv2stC',      // 직원명
+      branch: 'fldiUe46eSr38LZRP',    // 지점
+      rank: 'fldGFzjtX6vy3GKQI',      // 직급 (복수)
+      team: 'fld3vbpWAohp670yk',      // 팀
+      direct: 'fld4G63YYhzuCrxzt',    // 직통번호
+      workPhone: 'fld91jgPjFWKA9wjV', // 업무용폰
+      email: 'fldeiDR3ESNhsrSW7',     // 이메일
+      fax: 'fldnDE9M6w6wrLMUa',       // 팩스번호
+      card: 'fldsHFPszk86HwL0V',      // 명함이미지 (첨부)
+    },
+    dpi: 600,
+  };
+  // 지점별 고정 정보 (fax: 팩스번호 필드가 비었을 때의 기본값, 본점은 필드값만 사용)
+  const BRANCH = {
+    '본점': { tel: '032 821 2711', fax: '', address: '인천광역시 연수구 인천타워대로 323\n송도센트로드 A동 20층' },
+    '송도점': { tel: '032 719 3602', fax: '070 8668 5603', address: '인천광역시 연수구 인천타워대로 323\n송도센트로드 A동 8층 8001-8006호' },
+    '인천논현점': { tel: '032 710 6211', fax: '070 7580 1690', address: '인천 남동구 호구포로 210 2층' },
+  };
+  const HOMEPAGE = 'www.rodemtax.com';
+
+  const fmtPhone = s => String(s || '').replace(/[()]/g, ' ').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+  const stripBranch = t => String(t || '').replace(/^(본점|송도점|송도|인천논현점|인천논현)\s*/, '').trim();
+
+  function recordToCard(fields) {
+    const F = AT.f, g = k => fields[F[k]];
+    const branch = (g('branch') || '').trim();
+    const ranks = (g('rank') || []).filter(Boolean).join(' · ');
+    let team = stripBranch(g('team'));
+    if (['퇴사', '휴직'].includes(team)) team = '';
+    const title = [ranks, team].filter(Boolean).join(' | ');
+
+    const b = BRANCH[branch] || {};
+    const direct = fmtPhone(g('direct')), mobile = fmtPhone(g('workPhone'));
+    const items = [];
+    if (direct && mobile) items.push({ label: '직통번호 | Mobile', value: `${direct} | ${mobile}` });
+    else if (direct) items.push({ label: '직통번호', value: direct });
+    else if (mobile) items.push({ label: 'Mobile', value: mobile });
+    const email = String(g('email') || '').trim();
+    if (email) items.push({ label: 'E-mail', value: email });
+    if (b.tel) items.push({ label: 'Tel', value: b.tel });
+    const fax = fmtPhone(g('fax')) || b.fax;
+    if (fax) items.push({ label: 'Fax', value: fax });
+    items.push({ label: 'Homepage', value: HOMEPAGE });
+    if (b.address) items.push({ label: 'Address', value: b.address });
+
+    return { name: (g('name') || '').trim(), branch, title, items };
+  }
+
+  const atBar = $('#atBar'), atStatus = $('#atStatus'), atTokenForm = $('#atTokenForm'), atRetry = $('#atRetry');
+  const setStatus = (msg, cls = '') => { atStatus.textContent = msg; atStatus.className = 'at-status ' + cls; };
+  const getToken = () => store.get(LS, K_TOKEN) || '';
+
+  async function atFetch(url, opts = {}) {
+    const res = await fetch(url, {
+      ...opts,
+      headers: { Authorization: `Bearer ${getToken()}`, 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error((body.error && (body.error.message || body.error.type)) || body.error || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return body;
+  }
+
+  const blobToBase64 = blob => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(',')[1]);
+    r.onerror = rej;
+    r.readAsDataURL(blob);
+  });
+
+  let atRec = null, atOldIds = [];
+
+  async function atLoad() {
+    setStatus('레코드 불러오는 중…');
+    const rec = await atFetch(`https://api.airtable.com/v0/${AT.base}/${AT.table}/${atRec}?returnFieldsByFieldId=true`);
+    atOldIds = (rec.fields[AT.f.card] || []).map(a => a.id);
+    data = recordToCard(rec.fields);
+    fillFields(); renderItems(); update();
+  }
+
+  // 새 이미지 업로드 → 첨부 필드를 새 이미지 하나로 교체 (업로드 성공 후 기존 첨부 제거)
+  async function atUpload() {
+    if (!data.name.trim()) throw new Error('직원명이 비어 있습니다.');
+    setStatus(`${data.name} — 이미지 생성 중…`);
+    const png = await svgToPng(buildBack(data, false).svg, AT.dpi);
+    setStatus(`${data.name} — 업로드 중…`);
+    const up = await atFetch(`https://content.airtable.com/v0/${AT.base}/${atRec}/${AT.f.card}/uploadAttachment`, {
+      method: 'POST',
+      body: JSON.stringify({ contentType: 'image/png', filename: `${fileBase()}_뒷면.png`, file: await blobToBase64(png) }),
+    });
+    const fields = up.fields || {};
+    const list = fields[AT.f.card] || Object.values(fields).find(Array.isArray) || [];
+    const fresh = list.filter(a => !atOldIds.includes(a.id));
+    const keep = fresh.length ? fresh.slice(-1) : list.slice(-1);
+    setStatus(`${data.name} — 기존 첨부 정리 중…`);
+    await atFetch(`https://api.airtable.com/v0/${AT.base}/${AT.table}/${atRec}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ fields: { [AT.f.card]: keep.map(a => ({ id: a.id })) } }),
+    });
+    atOldIds = keep.map(a => a.id);
+  }
+
+  async function atRun() {
+    atRetry.hidden = true;
+    if (!getToken()) { atTokenForm.hidden = false; setStatus('토큰을 입력하면 자동으로 진행합니다.'); $('#atToken').focus(); return; }
+    atTokenForm.hidden = true;
+    try {
+      await atLoad();
+      const warn = buildBack(data, false).warns;
+      if (warn.length) setStatus(`주의: ${warn[0]} (그대로 업로드합니다)`, 'err');
+      await atUpload();
+      setStatus(`✓ ${data.name} 명함 이미지를 '명함이미지' 필드에 저장했습니다 (기존 첨부 교체). 이 탭은 닫아도 됩니다.`, 'ok');
+    } catch (e) {
+      console.error(e);
+      if (e.status === 401 || e.status === 403) {
+        atTokenForm.hidden = false;
+        setStatus(`토큰 권한 오류(${e.status}): ${e.message} — 토큰을 다시 입력하세요.`, 'err');
+      } else {
+        setStatus(`실패: ${e.message}`, 'err');
+      }
+    }
+    atRetry.hidden = false;
+  }
+
+  function atInit(rec) {
+    atMode = true; atRec = rec; atBar.hidden = false;
+    $('#resetBtn').hidden = true;
+    atTokenForm.addEventListener('submit', e => {
+      e.preventDefault();
+      const v = $('#atToken').value.trim();
+      if (!v) return;
+      store.set(LS, K_TOKEN, v);
+      $('#atToken').value = '';
+      atRun();
+    });
+    $('#atTokenBtn').addEventListener('click', () => { atTokenForm.hidden = !atTokenForm.hidden; });
+    // 화면에서 수정한 뒤 다시 올릴 때는 레코드를 다시 읽지 않고 현재 편집 내용으로 업로드
+    atRetry.addEventListener('click', async () => {
+      atRetry.hidden = true;
+      try {
+        await atUpload();
+        setStatus(`✓ ${data.name} 명함 이미지를 다시 저장했습니다.`, 'ok');
+      } catch (e) { console.error(e); setStatus(`실패: ${e.message}`, 'err'); }
+      atRetry.hidden = false;
+    });
+    atRun();
+  }
+
   /* ================= 시작 ================= */
   async function startEditor() {
     const loading = $('#loading');
@@ -352,7 +511,7 @@
       data = structuredClone(DEFAULT);
       fillFields(); renderItems(); update();
     });
-    $('#logoutBtn').addEventListener('click', () => { store.del(SS, K_AUTH); location.reload(); });
+    $('#logoutBtn').addEventListener('click', () => { store.del(LS, K_AUTH); location.reload(); });
 
     document.querySelector('.export').addEventListener('click', async e => {
       const btn = e.target.closest('button[data-ex]');
@@ -363,6 +522,9 @@
       catch (err) { console.error(err); alert('내보내기에 실패했습니다: ' + err.message); }
       finally { all.forEach(b => { b.disabled = false; }); }
     });
+
+    const rec = new URLSearchParams(location.search).get('rec');
+    if (rec && /^rec[A-Za-z0-9]{14}$/.test(rec)) atInit(rec);
   }
 
   initGate();

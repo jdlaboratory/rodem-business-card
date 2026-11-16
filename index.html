@@ -34,6 +34,27 @@
     </div>
   </header>
 
+  <!-- Airtable 연동 상태 (?rec=... 로 열렸을 때만 표시) -->
+  <section id="atBar" class="atbar" hidden>
+    <div class="at-row">
+      <span class="at-badge">Airtable</span>
+      <span id="atStatus" class="at-status"></span>
+      <span class="at-actions">
+        <button type="button" id="atRetry" class="ghost" hidden>다시 업로드</button>
+        <button type="button" id="atTokenBtn" class="ghost">토큰 변경</button>
+      </span>
+    </div>
+    <form id="atTokenForm" class="at-token" hidden autocomplete="off">
+      <p>처음 한 번 Airtable 개인 액세스 토큰을 입력하세요. 이 브라우저에만 저장됩니다.<br>
+        <a href="https://airtable.com/create/tokens" target="_blank" rel="noopener">airtable.com/create/tokens</a>에서 생성 ·
+        권한: <code>data.records:read</code>, <code>data.records:write</code> · 접근: <b>전체고객 및 직원관리</b> 베이스만</p>
+      <div class="at-token-row">
+        <input id="atToken" type="password" placeholder="pat로 시작하는 토큰">
+        <button type="submit">저장 후 진행</button>
+      </div>
+    </form>
+  </section>
+
   <div class="layout">
     <aside class="panel">
       <h2>뒷면 정보</h2>

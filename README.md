@@ -7,6 +7,14 @@ GitHub Pages로 공개되는 정적 웹 앱입니다. 원본 명함(52×92mm, �
 - 내보내기: 앞면/뒷면/전체 PNG(300·600dpi, 전체는 ZIP), 앞면/뒷면/전체 PDF(벡터, 전체는 1파일 2페이지)
 - 폰트: Pretendard 1.3.9 (jsDelivr), 텍스트는 opentype.js로 아웃라인 변환
 
+## Airtable 연동
+`?rec=<레코드ID>`로 열면 '전체고객 및 직원관리 › 직원' 레코드를 읽어 뒷면을 채우고, 600dpi 뒷면 PNG를 `명함이미지` 필드에 업로드합니다(기존 첨부는 교체).
+
+- Airtable 버튼 필드 → 동작 "URL 열기", 수식: `"https://jdlaboratory.github.io/rodem-business-card/?rec=" & RECORD_ID()`
+- 처음 한 번 개인 액세스 토큰 입력 (권한 `data.records:read`, `data.records:write`, 해당 베이스만) — 브라우저 localStorage에만 저장
+- 직함: `직급(여러 개면 ' · ') | 팀(지점명 제거)`, 전화: 직통번호(+업무용폰 있으면 `직통번호 | Mobile`)
+- 지점별 Tel/Fax/주소는 `js/app.js`의 `BRANCH`, 필드 ID는 `AT` 상수에서 수정
+
 ## 구조
 - `index.html`, `css/style.css`, `js/app.js` — 앱
 - `js/kern.js` — Pretendard GPOS 커닝 쌍(라틴/기호) 사전 추출본
