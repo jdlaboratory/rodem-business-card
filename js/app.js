@@ -9,7 +9,7 @@
   // SHA-256('rodem1122')
   const PW_HASH = '4090718b0646573cb537d8552f51b73de077f4b17fcd466ef8f0a974f05d2fd6';
   const MAX_FAIL = 5;
-  const K_FAIL = 'rbc_fail', K_LOCK = 'rbc_locked', K_AUTH = 'rbc_auth_until', K_DATA = 'rbc_data_v1';
+  const K_FAIL = 'rbc_fail', K_LOCK = 'rbc_locked', K_AUTH = 'rbc_auth_until', K_DATA = 'rbc_data_v1', K_TOKEN = 'rbc_at_token';
   const AUTH_HOURS = 12; // 인증 유지 시간 (Airtable 버튼으로 새 탭이 열릴 때마다 묻지 않도록)
 
   const store = {
@@ -39,6 +39,15 @@
   const URL_KEY_HASH = '8f517b89ec4cfce66c117fa8797d0591eecc090783a67f0e3ce4b75d8e60888b';
   const QS = new URLSearchParams(location.search);
   const URL_MODE = QS.has('name');
+
+  // 설정 링크(#token=pat...)로 열면 Airtable 토큰을 이 브라우저에 저장하고 주소창에서 즉시 제거
+  // (# 뒤 값은 서버로 전송되지 않음. 토큰은 코드/저장소에 넣지 않는다)
+  (function captureToken() {
+    const m = location.hash.match(/^#token=(pat[\w.]+)$/);
+    if (!m) return;
+    store.set(LS, K_TOKEN, m[1]);
+    history.replaceState(null, '', location.pathname + location.search);
+  })();
 
   async function initGate() {
     if (URL_MODE && QS.get('k') && (await sha256(QS.get('k'))) === URL_KEY_HASH) { enterApp(); return; }
@@ -291,6 +300,7 @@
     } finally { URL.revokeObjectURL(url); }
   }
 
+  // 앞면+뒷면 2페이지 벡터 PDF
   async function makePdf(svgs) {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ unit: 'pt', format: [W, H], orientation: 'portrait', compress: true });
@@ -307,28 +317,9 @@
     return doc.output('blob');
   }
 
-  async function doExport(kind) {
-    const front = buildFront(false), back = buildBack(data, false).svg;
-    const dpi = parseInt($('#dpi').value, 10);
-    const base = fileBase();
-    switch (kind) {
-      case 'png-front': return download(await svgToPng(front, dpi), `${base}_앞면.png`);
-      case 'png-back': return download(await svgToPng(back, dpi), `${base}_뒷면.png`);
-      case 'png-all': {
-        const zip = new JSZip();
-        zip.file(`${base}_앞면.png`, await svgToPng(front, dpi));
-        zip.file(`${base}_뒷면.png`, await svgToPng(back, dpi));
-        return download(await zip.generateAsync({ type: 'blob' }), `${base}_PNG.zip`);
-      }
-      case 'pdf-front': return download(await makePdf([front]), `${base}_앞면.pdf`);
-      case 'pdf-back': return download(await makePdf([back]), `${base}_뒷면.pdf`);
-      case 'pdf-all': return download(await makePdf([front, back]), `${base}.pdf`);
-    }
-  }
-
   /* ================= Airtable 버튼 (URL 파라미터) ================= */
   // Airtable '직원' 테이블 버튼 필드의 URL 수식이 직원 정보를 쿼리로 넘김 → 명함을 그리고 PNG 다운로드
-  // 파라미터: name, branch, rank(콤마 구분), team, direct, mobile, email, fax
+  // 파라미터: rec(레코드 ID, 저장용), name, branch, rank(콤마 구분), team, direct, mobile, email, fax
   const URL_PNG_WIDTH = 720; // 가로 720px (세로 1274px, 기존 명함이미지와 동일 규격)
   const URL_DPI = URL_PNG_WIDTH / W * 72;
   // 지점별 고정 정보 (fax: 팩스번호가 비었을 때의 기본값, 본점은 팩스번호 값만 사용)
@@ -366,13 +357,120 @@
     return { name: g('name'), branch, title, items };
   }
 
+  /* ---- '에어테이블에 저장하기': 뒷면 PNG → 명함이미지, 전체 PDF → 명함PDF (기존 첨부는 교체) ---- */
+  const AT = {
+    base: 'appwnl9WZZ2Yz3pH2',   // 전체고객 및 직원관리
+    table: 'tblAcIIngQTcrRWMA',  // 직원
+    png: 'fldsHFPszk86HwL0V',    // 명함이미지 (첨부)
+    pdf: 'fldPd1WzdBs4UxrPn',    // 명함PDF (첨부)
+  };
+  const REC = (r => (r && /^rec[A-Za-z0-9]{14}$/.test(r) ? r : null))(QS.get('rec'));
+  const getToken = () => store.get(LS, K_TOKEN) || '';
+  const setStatus = (msg, cls = '') => { const el = $('#atStatus'); el.textContent = msg; el.className = 'at-status ' + cls; };
+
+  async function atFetch(url, opts = {}) {
+    const res = await fetch(url, {
+      ...opts,
+      headers: { Authorization: `Bearer ${getToken()}`, 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error((body.error && (body.error.message || body.error.type)) || body.error || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return body;
+  }
+
+  const blobToBase64 = blob => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(',')[1]);
+    r.onerror = rej;
+    r.readAsDataURL(blob);
+  });
+
+  // 첨부 업로드 후 새로 올라간 첨부의 id 반환 (업로드 API 한도: 파일당 5MB)
+  async function atAttach(field, blob, contentType, filename, oldIds) {
+    const up = await atFetch(`https://content.airtable.com/v0/${AT.base}/${REC}/${field}/uploadAttachment`, {
+      method: 'POST',
+      body: JSON.stringify({ contentType, filename, file: await blobToBase64(blob) }),
+    });
+    const list = (up.fields || {})[field] || Object.values(up.fields || {}).find(Array.isArray) || [];
+    const fresh = list.filter(a => !oldIds.includes(a.id));
+    const pick = (fresh.length ? fresh : list).slice(-1)[0];
+    if (!pick) throw new Error('업로드 응답에 첨부가 없습니다.');
+    return pick.id;
+  }
+
+  async function atSave() {
+    if (!data.name.trim()) throw new Error('직원명이 비어 있습니다.');
+    const who = data.name.trim();
+    setStatus(`${who} — 파일 생성 중…`);
+    const back = buildBack(data, false).svg;
+    const png = await svgToPng(back, URL_DPI);
+    const pdf = await makePdf([buildFront(false), back]);
+
+    setStatus(`${who} — 기존 첨부 확인 중…`);
+    const rec = await atFetch(`https://api.airtable.com/v0/${AT.base}/${AT.table}/${REC}?returnFieldsByFieldId=true`);
+    const ids = f => (rec.fields[f] || []).map(a => a.id);
+
+    setStatus(`${who} — 업로드 중…`);
+    const pngId = await atAttach(AT.png, png, 'image/png', `${fileBase()}_뒷면.png`, ids(AT.png));
+    const pdfId = await atAttach(AT.pdf, pdf, 'application/pdf', `${fileBase()}.pdf`, ids(AT.pdf));
+
+    // 업로드가 모두 성공한 뒤에 기존 첨부를 정리 (실패 시 기존 파일은 그대로 남음)
+    setStatus(`${who} — 기존 첨부 정리 중…`);
+    await atFetch(`https://api.airtable.com/v0/${AT.base}/${AT.table}/${REC}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ fields: { [AT.png]: [{ id: pngId }], [AT.pdf]: [{ id: pdfId }] } }),
+    });
+  }
+
+  async function atRun() {
+    const btn = $('#atSave'), form = $('#atTokenForm');
+    if (!getToken()) {
+      form.hidden = false;
+      setStatus('Airtable 토큰이 필요합니다. 아래에 입력하면 이 브라우저에 저장됩니다.', 'err');
+      $('#atToken').focus();
+      return;
+    }
+    form.hidden = true;
+    btn.disabled = true;
+    try {
+      await atSave();
+      setStatus(`✓ ${data.name.trim()} — 명함이미지(PNG 720px)와 명함PDF(2페이지)를 저장했습니다. (기존 첨부 교체)`, 'ok');
+    } catch (e) {
+      console.error(e);
+      if (e.status === 401 || e.status === 403) {
+        form.hidden = false;
+        setStatus(`토큰 권한 오류(${e.status}): ${e.message} — 토큰을 다시 입력하세요.`, 'err');
+      } else setStatus(`저장 실패: ${e.message}`, 'err');
+    } finally { btn.disabled = false; }
+  }
+
   function urlInit() {
     atMode = true; // 로컬 초안을 덮어쓰지 않음
     data = paramsToCard(QS);
     fillFields(); renderItems(); update();
     $('#resetBtn').hidden = true;
     $('#atBar').hidden = false;
-    $('#atStatus').textContent = `${data.name || '(이름 없음)'} 명함 — 확인 후 다운로드하세요. 화면에서 수정한 내용이 반영됩니다.`;
+    setStatus(REC
+      ? `${data.name || '(이름 없음)'} 명함 — 확인 후 상단 '에어테이블에 저장하기'를 누르세요. 화면에서 수정한 내용이 반영됩니다.`
+      : `${data.name || '(이름 없음)'} 명함 — 버튼 URL에 rec(레코드 ID)가 없어 저장할 수 없습니다. 다운로드만 가능합니다.`);
+    if (REC) {
+      const save = $('#atSave');
+      save.hidden = false;
+      save.addEventListener('click', atRun);
+      $('#atTokenForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const v = $('#atToken').value.trim();
+        if (!v) return;
+        store.set(LS, K_TOKEN, v);
+        $('#atToken').value = '';
+        atRun();
+      });
+      $('#atTokenBtn').addEventListener('click', () => { const f = $('#atTokenForm'); f.hidden = !f.hidden; });
+    } else $('#atTokenBtn').hidden = true;
     const btn = $('#atDownload');
     btn.addEventListener('click', async () => {
       btn.disabled = true;
@@ -419,16 +517,6 @@
       fillFields(); renderItems(); update();
     });
     $('#logoutBtn').addEventListener('click', () => { store.del(LS, K_AUTH); location.reload(); });
-
-    document.querySelector('.export').addEventListener('click', async e => {
-      const btn = e.target.closest('button[data-ex]');
-      if (!btn) return;
-      const all = document.querySelectorAll('.export button');
-      all.forEach(b => { b.disabled = true; });
-      try { await doExport(btn.dataset.ex); }
-      catch (err) { console.error(err); alert('내보내기에 실패했습니다: ' + err.message); }
-      finally { all.forEach(b => { b.disabled = false; }); }
-    });
 
     if (URL_MODE) urlInit();
   }

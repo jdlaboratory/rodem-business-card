@@ -48,12 +48,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chk { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; margin-right: 6px; cursor: pointer; }
 
-button.ghost, .export button, .item-btns button, button.add {
+button.ghost, .item-btns button, button.add {
   padding: 7px 12px; border: 1px solid var(--line); background: #fff; border-radius: 7px; cursor: pointer;
 }
-button.ghost:hover, .export button:hover, button.add:hover { border-color: var(--green); color: var(--green); }
-.export button.primary { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
-.export button.primary:hover { background: var(--green-d); color: #fff; }
+button.ghost:hover, button.add:hover { border-color: var(--green); color: var(--green); }
 button:disabled { opacity: .5; cursor: progress; }
 
 .layout { display: grid; grid-template-columns: 380px 1fr; gap: 20px; padding: 20px; max-width: 1280px; margin: 0 auto; }
@@ -88,10 +86,6 @@ button.add { width: 100%; border-style: dashed; color: var(--muted); }
 figcaption { margin-top: 10px; font-weight: 600; }
 .muted { color: var(--muted); font-weight: 400; }
 
-.export { margin: 26px auto 0; max-width: 640px; background: var(--panel); border-radius: 12px; padding: 16px 18px; }
-.export-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-.ex-label { width: 40px; font-weight: 700; }
-.export select { padding: 7px 8px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
 
 .atbar { max-width: 1280px; margin: 16px auto 0; padding: 0 20px; }
 .at-row {
@@ -101,8 +95,16 @@ figcaption { margin-top: 10px; font-weight: 600; }
 .at-badge { background: #fcb400; color: #3b2a00; font-weight: 700; font-size: 12px; padding: 3px 8px; border-radius: 6px; }
 .at-status { flex: 1; min-width: 200px; font-weight: 600; }
 .at-actions { display: flex; gap: 6px; }
-.at-dl { padding: 9px 16px; border: 0; border-radius: 8px; background: var(--green); color: #fff; font-weight: 700; cursor: pointer; }
-.at-dl:hover { background: var(--green-d); }
+.at-status.ok { color: var(--green); }
+.at-status.err { color: var(--danger); }
+.at-save { padding: 7px 14px; border: 0; border-radius: 7px; background: var(--green); color: #fff; font-weight: 700; cursor: pointer; }
+.at-save:hover { background: var(--green-d); }
+.at-token { margin-top: 8px; border: 1px solid #f3d27a; background: #fffbea; border-radius: 12px; padding: 12px 16px; }
+.at-token p { margin: 0 0 10px; font-size: 13px; line-height: 1.6; color: #5b4a12; }
+.at-token code { background: #fff; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+.at-token-row { display: flex; gap: 8px; }
+.at-token-row input { flex: 1; padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; }
+.at-token-row button { padding: 9px 14px; border: 0; border-radius: 7px; background: var(--green); color: #fff; font-weight: 600; cursor: pointer; }
 
 .loading {
   position: fixed; inset: 0; display: grid; place-items: center; background: rgba(243,245,244,.92);
