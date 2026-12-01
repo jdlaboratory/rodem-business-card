@@ -455,7 +455,7 @@
     $('#resetBtn').hidden = true;
     $('#atBar').hidden = false;
     setStatus(REC
-      ? `${data.name || '(이름 없음)'} 명함 — 확인 후 상단 '에어테이블에 저장하기'를 누르세요. 화면에서 수정한 내용이 반영됩니다.`
+      ? `${data.name || '(이름 없음)'} 명함 — 확인 후 '에어테이블에 저장하기'를 누르세요. 화면에서 수정한 내용이 반영됩니다.`
       : `${data.name || '(이름 없음)'} 명함 — 버튼 URL에 rec(레코드 ID)가 없어 저장할 수 없습니다. 다운로드만 가능합니다.`);
     if (REC) {
       const save = $('#atSave');
@@ -469,8 +469,10 @@
         $('#atToken').value = '';
         atRun();
       });
-      $('#atTokenBtn').addEventListener('click', () => { const f = $('#atTokenForm'); f.hidden = !f.hidden; });
-    } else $('#atTokenBtn').hidden = true;
+      const tokenBtn = $('#atTokenBtn');
+      tokenBtn.hidden = false;
+      tokenBtn.addEventListener('click', () => { const f = $('#atTokenForm'); f.hidden = !f.hidden; });
+    }
     const btn = $('#atDownload');
     btn.addEventListener('click', async () => {
       btn.disabled = true;
@@ -516,7 +518,6 @@
       data = structuredClone(DEFAULT);
       fillFields(); renderItems(); update();
     });
-    $('#logoutBtn').addEventListener('click', () => { store.del(LS, K_AUTH); location.reload(); });
 
     if (URL_MODE) urlInit();
   }
